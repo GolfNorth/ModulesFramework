@@ -5,6 +5,9 @@ using System.Runtime.CompilerServices;
 using ModulesFramework.Systems.Events;
 using ModulesFramework.Systems.Subscribes;
 using DataWorld = ModulesFramework.Data.DataWorld;
+#if MODULES_PROFILER
+using ModulesFramework.Diagnostics;
+#endif
 
 namespace ModulesFramework.Systems
 {
@@ -24,6 +27,19 @@ namespace ModulesFramework.Systems
         // Type of event -> list of  tuples (isActivate, subscriber)
         private readonly Dictionary<Type, List<(bool, ISubscribeSystem)>> _subscribes
             = new Dictionary<Type, List<(bool, ISubscribeSystem)>>();
+
+#if MODULES_PROFILER
+        private readonly Dictionary<ISystem, string> _sysNameRun = new(256);
+        private readonly Dictionary<ISystem, string> _sysNameRunPhysic = new(256);
+        private readonly Dictionary<ISystem, string> _sysNamePost = new(256);
+        private readonly Dictionary<ISystem, string> _sysNamePreInit = new(128);
+        private readonly Dictionary<ISystem, string> _sysNameInit = new(128);
+        private readonly Dictionary<ISystem, string> _sysNameActivate = new(128);
+        private readonly Dictionary<ISystem, string> _sysNameDeactivate = new(128);
+        private readonly Dictionary<ISystem, string> _sysNameDestroy = new(128);
+        private readonly Dictionary<ISystem, string> _sysNameSubscribeActivate = new(128);
+        private readonly Dictionary<ISystem, string> _sysNameSubscribeInit = new(128);
+#endif
 
         internal IEnumerable<Type> EventTypes => _eventSystems.Keys;
         internal IEnumerable<Type> SubscriptionTypes => _subscribes.Keys;
@@ -46,7 +62,12 @@ namespace ModulesFramework.Systems
             {
                 try
                 {
-                    ((IPreInitSystem)s).PreInit();
+#if MODULES_PROFILER
+                    using (ProfilerBridge.Measure(_sysNamePreInit[s]))
+#endif
+                    {
+                        ((IPreInitSystem)s).PreInit();
+                    }
                 }
                 catch (Exception e)
                 {
@@ -61,7 +82,12 @@ namespace ModulesFramework.Systems
             {
                 try
                 {
-                    ((IInitSystem)s).Init();
+#if MODULES_PROFILER
+                    using (ProfilerBridge.Measure(_sysNameInit[s]))
+#endif
+                    {
+                        ((IInitSystem)s).Init();
+                    }
                 }
                 catch (Exception e)
                 {
@@ -76,7 +102,12 @@ namespace ModulesFramework.Systems
             {
                 try
                 {
-                    ((IActivateSystem)s).Activate();
+#if MODULES_PROFILER
+                    using (ProfilerBridge.Measure(_sysNameActivate[s]))
+#endif
+                    {
+                        ((IActivateSystem)s).Activate();
+                    }
                 }
                 catch (Exception e)
                 {
@@ -91,7 +122,12 @@ namespace ModulesFramework.Systems
             {
                 try
                 {
-                    ((IRunSystem)s).Run();
+#if MODULES_PROFILER
+                    using (ProfilerBridge.Measure(_sysNameRun[s]))
+#endif
+                    {
+                        ((IRunSystem)s).Run();
+                    }
                 }
                 catch (Exception e)
                 {
@@ -106,7 +142,12 @@ namespace ModulesFramework.Systems
             {
                 try
                 {
-                    ((IRunPhysicSystem)s).RunPhysic();
+#if MODULES_PROFILER
+                    using (ProfilerBridge.Measure(_sysNameRunPhysic[s]))
+#endif
+                    {
+                        ((IRunPhysicSystem)s).RunPhysic();
+                    }
                 }
                 catch (Exception e)
                 {
@@ -121,7 +162,12 @@ namespace ModulesFramework.Systems
             {
                 try
                 {
-                    ((IPostRunSystem)s).PostRun();
+#if MODULES_PROFILER
+                    using (ProfilerBridge.Measure(_sysNamePost[s]))
+#endif
+                    {
+                        ((IPostRunSystem)s).PostRun();
+                    }
                 }
                 catch (Exception e)
                 {
@@ -136,7 +182,12 @@ namespace ModulesFramework.Systems
             {
                 try
                 {
-                    ((IDeactivateSystem)s).Deactivate();
+#if MODULES_PROFILER
+                    using (ProfilerBridge.Measure(_sysNameDeactivate[s]))
+#endif
+                    {
+                        ((IDeactivateSystem)s).Deactivate();
+                    }
                 }
                 catch (Exception e)
                 {
@@ -151,10 +202,15 @@ namespace ModulesFramework.Systems
             {
                 try
                 {
-                    #if MODULES_DEBUG
+#if MODULES_DEBUG
                     world.Logger.LogDebug($"Destroy system {s.GetType().Name}", LogFilter.SystemsDestroy);
-                    #endif
-                    ((IDestroySystem)s).Destroy();
+#endif
+#if MODULES_PROFILER
+                    using (ProfilerBridge.Measure(_sysNameDestroy[s]))
+#endif
+                    {
+                        ((IDestroySystem)s).Destroy();
+                    }
                 }
                 catch (Exception e)
                 {
@@ -171,13 +227,39 @@ namespace ModulesFramework.Systems
                     _systems[type].Add(s);
             }
 
+#if MODULES_PROFILER
+            var baseName = s.GetType().Name;
+
+            if (s is IRunSystem)
+                _sysNameRun[s] = $"Systems/Run/{baseName}";
+            if (s is IRunPhysicSystem)
+                _sysNameRunPhysic[s] = $"Systems/RunPhysic/{baseName}";
+            if (s is IPostRunSystem)
+                _sysNamePost[s] = $"Systems/Post/{baseName}";
+            if (s is IPreInitSystem)
+                _sysNamePreInit[s] = $"Systems/PreInit/{baseName}";
+            if (s is IInitSystem)
+                _sysNameInit[s] = $"Systems/Init/{baseName}";
+            if (s is IActivateSystem)
+                _sysNameActivate[s] = $"Systems/Activate/{baseName}";
+            if (s is IDeactivateSystem)
+                _sysNameDeactivate[s] = $"Systems/Deactivate/{baseName}";
+            if (s is IDestroySystem)
+                _sysNameDestroy[s] = $"Systems/Destroy/{baseName}";
+            if (s is ISubscribeActivateSystem)
+                _sysNameSubscribeActivate[s] = $"Subscriptions/Activate/{baseName}";
+            if (s is ISubscribeInitSystem)
+                _sysNameSubscribeInit[s] = $"Subscriptions/Init/{baseName}";
+#endif
+
             CheckEvents(s);
             CheckSubscriptions(s);
         }
 
         private void CheckEvents(ISystem s)
         {
-            if (s is not IEventSystem eventSystem) return;
+            if (s is not IEventSystem eventSystem)
+                return;
 
             var interfaces = eventSystem.GetType().GetInterfaces();
             foreach (var type in interfaces)
@@ -254,12 +336,22 @@ namespace ModulesFramework.Systems
             {
                 if (isActivate != !isInit)
                     continue;
-                
+
                 if (!isInit && system is ISubscribeActivateSystem<T> activateSystem)
-                    activateSystem.HandleEvent(ev);
+#if MODULES_PROFILER
+                    using (ProfilerBridge.Measure(_sysNameSubscribeActivate[system]))
+#endif
+                    {
+                        activateSystem.HandleEvent(ev);
+                    }
 
                 if (isInit && system is ISubscribeInitSystem<T> initSystem)
-                    initSystem.HandleEvent(ev);
+#if MODULES_PROFILER
+                    using (ProfilerBridge.Measure(_sysNameSubscribeInit[system]))
+#endif
+                    {
+                        initSystem.HandleEvent(ev);
+                    }
             }
         }
 

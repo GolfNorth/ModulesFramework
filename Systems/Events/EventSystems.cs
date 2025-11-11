@@ -2,6 +2,9 @@
 using System.Collections.Generic;
 using System.Linq;
 using DataWorld = ModulesFramework.Data.DataWorld;
+#if MODULES_PROFILER
+using ModulesFramework.Diagnostics;
+#endif
 
 namespace ModulesFramework.Systems.Events
 {
@@ -24,21 +27,36 @@ namespace ModulesFramework.Systems.Events
                 }
             };
 
+#if MODULES_PROFILER
+        private readonly Dictionary<ISystem, string> _sysRunEvent = new(256);
+        private readonly Dictionary<ISystem, string> _sysNamePostRunEvent = new(256);
+        private readonly Dictionary<ISystem, string> _sysNameFrameEndEvent = new(256);
+#endif
+
         internal IEnumerable<Type> AllSystems => _systems.SelectMany(kvp => kvp.Value.Select(s => s.GetType()));
 
         internal void AddRunEventSystem(IEventSystem system)
         {
             _systems[typeof(IRunEventSystem)].Add(system);
+#if MODULES_PROFILER
+            _sysRunEvent[system] = $"Events/Run/{system.GetType().Name}";
+#endif
         }
 
         internal void AddPostRunEventSystem(IEventSystem system)
         {
             _systems[typeof(IPostRunEventSystem)].Add(system);
+#if MODULES_PROFILER
+            _sysNamePostRunEvent[system] = $"Events/PostRun/{system.GetType().Name}";
+#endif
         }
 
         internal void AddFrameEndEventSystem(IEventSystem system)
         {
             _systems[typeof(IFrameEndEventSystem)].Add(system);
+#if MODULES_PROFILER
+            _sysNameFrameEndEvent[system] = $"Events/FrameEnd/{system.GetType().Name}";
+#endif
         }
 
         internal void HandleEvent<T>(T ev, Type eventSystemType, DataWorld world) where T : struct
@@ -67,7 +85,12 @@ namespace ModulesFramework.Systems.Events
             {
                 try
                 {
-                    ((IRunEventSystem<T>)system).RunEvent(ev);
+#if MODULES_PROFILER
+                    using (ProfilerBridge.Measure(_sysRunEvent[system]))
+#endif
+                    {
+                        ((IRunEventSystem<T>)system).RunEvent(ev);
+                    }
                 }
                 catch (Exception e)
                 {
@@ -82,7 +105,12 @@ namespace ModulesFramework.Systems.Events
             {
                 try
                 {
-                    ((IPostRunEventSystem<T>)system).PostRunEvent(ev);
+#if MODULES_PROFILER
+                    using (ProfilerBridge.Measure(_sysNamePostRunEvent[system]))
+#endif
+                    {
+                        ((IPostRunEventSystem<T>)system).PostRunEvent(ev);
+                    }
                 }
                 catch (Exception e)
                 {
@@ -97,7 +125,12 @@ namespace ModulesFramework.Systems.Events
             {
                 try
                 {
-                    ((IFrameEndEventSystem<T>)system).FrameEndEvent(ev);
+#if MODULES_PROFILER
+                    using (ProfilerBridge.Measure(_sysNameFrameEndEvent[system]))
+#endif
+                    {
+                        ((IFrameEndEventSystem<T>)system).FrameEndEvent(ev);
+                    }
                 }
                 catch (Exception e)
                 {
