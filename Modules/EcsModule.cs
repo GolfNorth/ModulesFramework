@@ -7,11 +7,9 @@ using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using ModulesFramework.Attributes;
 using ModulesFramework.Data;
-using ModulesFramework.Data.Events;
 using ModulesFramework.DependencyInjection;
 using ModulesFramework.Exceptions;
 using ModulesFramework.Systems;
-using ModulesFramework.Systems.Events;
 using ModulesFramework.Utils.Types;
 using DataWorld = ModulesFramework.Data.DataWorld;
 
@@ -53,7 +51,7 @@ namespace ModulesFramework.Modules
         public bool IsActiveWithParent { get; private set; }
         public EcsModule? Parent { get; private set; }
 
-        internal IEnumerable<Type> SystemTypes => _systemsArr.SelectMany(g => g.AllSystems).Distinct();
+        internal IEnumerable<Type> Systems => _systemsArr.SelectMany(g => g.AllSystems).Distinct();
 
         public event Action? OnInitialized;
         public event Action? OnActivated;
@@ -174,7 +172,17 @@ namespace ModulesFramework.Modules
 
         protected virtual IEnumerable<ISystem> GetSystems()
         {
-            return world.GetSystems(ConcreteType);
+            var systemTypes = world.GetSystemTypes(ConcreteType);
+
+            foreach (var systemType in systemTypes)
+            {
+                yield return CreateSystem(systemType);
+            }
+        }
+
+        protected virtual ISystem CreateSystem(Type systemType)
+        {
+            return (ISystem)Activator.CreateInstance(systemType)!;
         }
 
         internal void InitSystems()
@@ -285,7 +293,7 @@ namespace ModulesFramework.Modules
         }
 
         /// <summary>
-        /// Run composed modules, its own systems and submodules
+        /// Just call Run at systems
         /// </summary>
         internal void Run()
         {
@@ -297,7 +305,13 @@ namespace ModulesFramework.Modules
                 module.Run();
             }
 
-            RunSystems();
+            foreach (var p in _systemsArr)
+            {
+                foreach (var eventType in p.EventTypes)
+                    RunEvents(eventType);
+
+                p.Run(world);
+            }
 
             foreach (var group in _submodulesGroups)
             {
@@ -305,23 +319,6 @@ namespace ModulesFramework.Modules
                 {
                     submodule.Run();
                 }
-            }
-        }
-
-        /// <summary>
-        ///     Run systems of this module
-        /// </summary>
-        internal void RunSystems()
-        {
-            foreach (var p in _systemsArr)
-            {
-                foreach (var eventType in p.EventTypes)
-                    RunEvents(eventType);
-            }
-
-            foreach (var p in _systemsArr)
-            {
-                p.Run(world);
             }
         }
 
@@ -369,10 +366,7 @@ namespace ModulesFramework.Modules
             {
                 foreach (var eventType in p.EventTypes)
                     PostRunEvents(eventType);
-            }
 
-            foreach (var p in _systemsArr)
-            {
                 p.PostRun(world);
             }
 
@@ -520,6 +514,9 @@ namespace ModulesFramework.Modules
 
         private void InsertDependencies(ISystem system, DataWorld world)
         {
+            if (system is not IAutoInjectSystem)
+                return;
+
             var setupMethod = GetSetupMethod(system);
             if (setupMethod != null)
             {
@@ -545,16 +542,17 @@ namespace ModulesFramework.Modules
                         continue;
                     }
 
-                    object? dependency = GetDependency(t);
+                    object? dependency = null;
+                    foreach (var module in _globalModules)
+                    {
+                        dependency = module.GetDependency(t);
+                        if (dependency != null)
+                            break;
+                    }
 
                     if (dependency == null)
                     {
-                        foreach (var module in _globalModules)
-                        {
-                            dependency = module.GetDependency(t);
-                            if (dependency != null)
-                                break;
-                        }
+                        dependency = GetDependency(t);
                     }
 
                     if (dependency == null)
@@ -591,16 +589,17 @@ namespace ModulesFramework.Modules
                     continue;
                 }
 
-                object? dependency = GetDependency(t);
+                object? dependency = null;
+                foreach (var module in _globalModules)
+                {
+                    dependency = module.GetDependency(t);
+                    if (dependency != null)
+                        break;
+                }
 
                 if (dependency == null)
                 {
-                    foreach (var module in _globalModules)
-                    {
-                        dependency = module.GetDependency(t);
-                        if (dependency != null)
-                            break;
-                    }
+                    dependency = GetDependency(t);
                 }
 
                 if (dependency != null)
@@ -687,31 +686,6 @@ namespace ModulesFramework.Modules
         protected virtual Dictionary<Type, int> GetSystemsOrder()
         {
             return new Dictionary<Type, int>(0);
-        }
-
-        internal IEnumerable<ISystem> GetSystems(Type systemType)
-        {
-            return _systemsArr.SelectMany(g => g.GetSystems(systemType));
-        }
-
-        internal IEnumerable<IEventRunner> GetEventRunners(Type eventSystemInterface)
-        {
-            if (typeof(IRunEventSystem).IsAssignableFrom(eventSystemInterface))
-            {
-                return _runEvents.Values.SelectMany(q => q);
-            }
-
-            if (typeof(IPostRunEventSystem).IsAssignableFrom(eventSystemInterface))
-            {
-                return _postRunEvents.Values.SelectMany(q => q);
-            }
-
-            if (typeof(IFrameEndEventSystem).IsAssignableFrom(eventSystemInterface))
-            {
-                return _frameEndEvents.Values.SelectMany(q => q);
-            }
-
-            throw new ArgumentException($"Type {eventSystemInterface} is not event system interface");
         }
     }
 }

@@ -247,15 +247,12 @@ namespace ModulesFramework.Data
             throw new ModuleNotFoundException(moduleType);
         }
 
-        internal IEnumerable<ISystem> GetSystems(Type moduleType)
+        internal IList<Type> GetSystemTypes(Type moduleType)
         {
             if (_allSystemTypes == null || !_allSystemTypes.TryGetValue(moduleType, out var systems))
-                yield break;
+                return Array.Empty<Type>();
 
-            foreach (var system in systems)
-            {
-                yield return (ISystem)Activator.CreateInstance(system)!;
-            }
+            return systems;
         }
         
         private void CreateEmbedded()
